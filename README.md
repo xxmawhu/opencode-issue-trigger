@@ -144,6 +144,8 @@ cd opencode-issue-trigger
 bash install.sh
 ```
 
+克隆使用 HTTPS，匿名只读：不需要 GitHub 账号、SSH 密钥或仓库访问权限。安装文档与脚本引用仓库地址时一律用 HTTPS（`https://github.com/...` 或 `git+https://github.com/...`）。`git@` 开头的 scp 风格地址与 `ssh` 协议 URL 会让无密钥用户以 `Permission denied (publickey)` 失败。
+
 `install.sh` 会：
 
 1. 把插件入口安装到 `~/.config/opencode/plugin/issue-trigger.ts`，同一文件内的 `server()` 与 `setup()` 分别服务 v1 与 v2。
