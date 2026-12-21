@@ -1,6 +1,6 @@
 {
   "name": "opencode-issue-trigger",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "OpenCode plugin that watches ./issues/ and injects issue-handling prompts into the current session.",
   "type": "module",
   "main": "./plugin/issue-trigger.ts",
