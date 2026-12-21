@@ -1,4 +1,7 @@
-// OpenCode plugin entry, installed as ~/.config/opencode/plugin/issue-trigger.ts.
+// OpenCode plugin entry, published as the `opencode-issue-trigger` npm package
+// (`package.json` `exports["."]`) and loaded from the `plugin` / `plugins`
+// config array by opencode. Shared code lives in the package's
+// `issue-trigger-lib/`, outside the host's plugin/plugins scan directories.
 //
 // Dual-generation export, one plain object literal:
 //   - opencode 1.x reads the default object and calls `server(input)`.

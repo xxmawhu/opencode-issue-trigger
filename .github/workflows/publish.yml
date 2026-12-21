@@ -1,0 +1,37 @@
+name: Publish Package
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+      - name: Use npm CLI 11.15.0
+        run: npm install -g npm@11.15.0
+      - name: Verify npm CLI version
+        run: node -e "const [maj,min]=process.argv[1].split('.').map(Number); if (maj<11||(maj===11&&min<15)) process.exit(1)" "$(npm --version)"
+      - name: Install dependencies
+        run: npm ci
+      - name: Run checks
+        run: npm run check
+      - name: Verify tag matches package version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          VERSION="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
+          test "${GITHUB_REF_NAME}" = "v${VERSION}"
+      - name: Publish package
+        run: npm publish --access public

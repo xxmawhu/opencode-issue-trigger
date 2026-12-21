@@ -2,6 +2,8 @@
 
 监听项目 `./issues/` 目录。发现新的 issue 文件后，向当前 opencode 会话注入一条处理提示词，让 agent 分析 issue、制定 plan 并逐步实施。
 
+目标读者：使用 OpenCode 的项目维护者与插件维护者。
+
 ## 功能
 
 - `fs.watch` 实时监听 `./issues/`，每 30 秒低频扫描已落地的文件。
@@ -45,7 +47,7 @@ issue 记录：编译时缺少 zstd 头文件
 
 - v1：宿主调用 `server()`，注册 `chat.message` hook，读取 `output.parts` 中的文本片段。
 - v2：宿主调用 `setup(ctx)`。用户输入没有 `chat.message` 等价 hook，改用 `session.hook("context")` 读取每次模型调用前的消息列表；同一 `messageID` 只处理一次。监听注入链路使用 `ctx.session.list/prompt` 与 `ctx.event.subscribe`。
-- 共享库安装在 `~/.config/opencode/issue-trigger-lib`，不放在 `plugin/` 或 `plugins/` 下：两代宿主都会把这两个目录的子目录当作独立插件加载。
+- 共享库在 npm 包内的 `issue-trigger-lib/`，由入口 `plugin/issue-trigger.ts` 相对导入，不放在宿主的 `plugin/` 或 `plugins/` 扫描目录下。
 
 与派发链路的边界：
 
@@ -62,8 +64,8 @@ issue 记录：编译时缺少 zstd 头文件
 约束与已验证事实：
 
 - 两套 hook 不互转：v1 用返回的 hook 表（`chat.message`/`event`/`dispose`），v2 用 `ctx.session.hook` / `ctx.event.subscribe` 注册；业务核心共用，注册层各自适配。
-- 只安装一份到 `~/.config/opencode/plugin/issue-trigger.ts`，不同时写入 `plugins/`。
-- 共享库安装在 `~/.config/opencode/issue-trigger-lib`，不放在 `plugin/` 或 `plugins/` 下：两代宿主都会把这两个目录的子目录当作独立插件加载。
+- npm 包只发布一份入口 `plugin/issue-trigger.ts`（`package.json` 的 `exports["."]`），由 OpenCode 从 `plugins`（v2）或 `plugin`（v1）配置加载；不要同时手工复制旧入口到 `~/.config/opencode/plugin/` 或 `plugins/`。
+- 共享库在包内 `issue-trigger-lib/`，由入口相对导入；旧手工复制布局把共享库放在 `~/.config/opencode/issue-trigger-lib`，迁移时删除。
 - 已实测版本：opencode 1.19.5、opencode 1.18.14、opencode 2.2.5、opencode 2.3.2。对象入口的官方支持下限为 1.18.29，更老的 v1 宿主未验证。
 - 不提供 `tui` 字段：v1 加载器拒绝 `tui` 与 `server` 共存。
 - 代际判别只看注册面，不读版本号：`server` 要求 `directory|worktree` + `client.session`；`setup` 要求 `location.directory` + 顶层 `session.list/prompt`。缺注册面的上下文（如 v1 的配置回调）直接不动作，v1 会话由 `server` 承担。
@@ -116,8 +118,8 @@ opencode 2.x 默认在项目目录 60 分钟无会话活动后执行 `location s
 
 - `false` 表示永不因空闲卸载；也可填时长字符串（如 `"4 hours"`），但超过该时长仍会出现同样的延迟。
 - 该键写在 `~/.config/opencode/opencode.json`（全局配置）。插件是全局安装的，逐项目改只能覆盖单个目录。
-- `install.sh` 会幂等写入该键：缺失时补 `false` 并回读校验；已显式配置其他值时保留并记 `WARN`；配置文件无法解析或目录不可写时只记 `WARN`，不改文件。
-- 每日审计 `scripts/audit-injection.sh` 校验所有已安装本插件的配置是否带该键，缺失或非 `false` 时记 `LOCATIONTTL` 并写 `issues/`。
+- 需手动写入，可用 `opencode debug config --standalone` 回读确认。
+- 每日审计 `scripts/audit-injection.sh` 校验所有已配置本插件的 opencode 配置是否带该键，缺失或非 `false` 时记 `LOCATIONTTL` 并写 `issues/`。
 
 自查：
 
@@ -136,39 +138,55 @@ v2 宿主没有 `app.log` 接口，standalone 服务的 stderr 指向 `/dev/null
 
 关键事件：`issue-trigger loaded`（加载）、`startup scan dispatched existing issues`（启动扫描计数）、`injected issue prompt`（投递完成，含 sessionID 与路径）、`issue reminder still waiting for an idle session`（排队等待）。日志目录不可写时回退 stderr，写日志失败不影响注入。每日审计脚本 `scripts/audit-injection.sh` 同时读取宿主 `opencode.log`（v1）与项目内插件日志（v2）。
 
-## 本地安装流程
+## 安装与使用（npm 官方流程）
+
+插件以 npm 包 `opencode-issue-trigger` 发布，使用 OpenCode 官方插件管理命令安装：
 
 ```bash
-git clone https://github.com/xxmawhu/opencode-issue-trigger.git
-cd opencode-issue-trigger
-bash install.sh
+# OpenCode 2.x：全局安装并跟随 latest
+opencode plugin add opencode-issue-trigger@latest
+opencode plugin list
+opencode plugin update opencode-issue-trigger
+opencode plugin remove opencode-issue-trigger
+
+# OpenCode 1.x：全局安装（-f 覆盖已装版本；更新/卸载手工修改配置或重装）
+opencode plugin opencode-issue-trigger -g
 ```
 
-克隆使用 HTTPS，匿名只读：不需要 GitHub 账号、SSH 密钥或仓库访问权限。安装文档与脚本引用仓库地址时一律用 HTTPS（`https://github.com/...` 或 `git+https://github.com/...`）。`git@` 开头的 scp 风格地址与 `ssh` 协议 URL 会让无密钥用户以 `Permission denied (publickey)` 失败。
+等价的手工配置（`~/.config/opencode/opencode.json` 或 `opencode.jsonc`）：
 
-`install.sh` 会：
+- OpenCode 2.x 写入 `"plugins": ["opencode-issue-trigger"]`。
+- OpenCode 1.x 写入 `"plugin": ["opencode-issue-trigger"]`；同一配置不要同时写 `plugin` 与 `plugins` 两个键，v1 不认 `plugins`。
 
-1. 把插件入口安装到 `~/.config/opencode/plugin/issue-trigger.ts`，同一文件内的 `server()` 与 `setup()` 分别服务 v1 与 v2。
-2. 把共享库安装到 `~/.config/opencode/issue-trigger-lib`。
-3. 删除旧布局（`plugin/issue-trigger-lib`、`plugins/issue-trigger`），避免重复加载与加载失败。
-4. 用平台 `pre-commit`（`/opt/miniconda3/bin/pre-commit`）注册 `pre-commit` 与 `post-merge` git hooks。
-5. 幂等写入 `experimental.location_idle_timeout: false` 到 `~/.config/opencode/opencode.json`，避免宿主空闲卸载目录监听。
+安装后在全局 `opencode.json` 写入 `experimental.location_idle_timeout: false`（见「运行前提」），并重启 OpenCode（2.x 可用 `opencode service restart`）。
 
-安装选项：
+- OpenCode 2.x 中不带版本标签的包名停留在安装时版本，需用 `opencode plugin update` 升级；`@latest` 或版本范围会在启动时自动检查更新。
+- 更新与卸载统一使用上方官方命令或修改配置数组；`.pre-commit-config.yaml` 只保留语法检查 hook，不在 `git pull` 后改写本机配置。
 
-- `bash install.sh`：复制安装，并做静态自检（已装文件与仓库逐文件比对；宿主为 1.x 时再核对插件列表包含 issue-trigger，2.x 无 `debug info` 子命令则跳过该断言）。
-- `bash install.sh --link`：开发期符号链接安装，入口与共享库指向当前仓库，改代码无需重装。
-- `bash install.sh --verify`：在静态自检之外追加加载断言——启动一次宿主进程，要求日志出现 `issue-trigger loaded` 且无 `failed to load plugin`。
+### 从旧的手工复制安装迁移
 
-安装完成后重启 opencode 即可生效。插件在宿主启动时 `import` 共享库，运行中的服务仍持有旧模块；v2 需 `opencode service restart` 或重启宿主进程。未重启就验证，观测到的是旧行为（2026-11-26 实测：沙箱旧服务仍写指针件，重启后消失）。
+旧版本把入口与共享库手工复制到宿主的 `plugin/` 与 `issue-trigger-lib/` 目录。按 npm 官方流程安装后删除这两处旧文件，避免与 npm 包同时加载、重复注入：
 
-此后更新只需在属主侧 `git pull`：`post-merge` hook 自动执行 `install.sh`，不需要手工重装。
+```bash
+rm -f ~/.config/opencode/plugin/issue-trigger.ts
+rm -rf ~/.config/opencode/issue-trigger-lib
+opencode plugin add opencode-issue-trigger@latest
+```
 
-安装目录固定为执行 `install.sh` 时的 `$HOME/.config/opencode`，宿主只读取其启动进程 HOME 下的配置。同一台机器存在两份内容不同的安装时，`install.sh` 记 `WARN` 并输出两个路径。
+仓库不提供复制代码的安装脚本；安装、更新、卸载统一使用上述 OpenCode 官方命令或编辑 `plugins`/`plugin` 配置。
+
+## 发布（维护者）
+
+发布走 npm 官方流程与 GitHub Actions Trusted Publishing（OIDC）：
+
+1. 更新 `package.json` 版本号，执行 `npm install --package-lock-only` 同步 `package-lock.json`。
+2. 提交并推送；创建并推送标签：`git tag -a v<version> -m "opencode-issue-trigger <version>"` 与 `git push origin refs/tags/v<version>`。
+3. `.github/workflows/publish.yml` 在 GitHub-hosted runner 上用 OIDC 执行 `npm ci`、`npm run check` 与 `npm publish --access public`。
+4. 核对上线：`npm view opencode-issue-trigger versions --json` 与 `npm view opencode-issue-trigger dist-tags --json`。
 
 ## 回归验证
 
-`scripts/verify-regression.sh` 在隔离 HOME 中复现完整链路：安装（复制 + 符号链接）→ 启动 → 断言无 LoadError → 放入 issue → 断言注入一次 → 重启再跑 → 断言同一 issue 每进程仅注入一次。v2 轮次的激活断言取自沙箱项目内的 `log/issue-trigger.*.log`，不依赖宿主 `opencode.log`（v2 无 `app.log`，standalone stderr 指向 `/dev/null`）。
+`scripts/verify-regression.sh` 在隔离 HOME 中复现完整链路：`npm pack` 本仓库，再把 tarball 布置到两代宿主各自的 npm 缓存。脚本按代际写入配置键（v1 `plugin`、v2 `plugins`），启动后断言无 LoadError。v1 断言入口已加载且 issue 每进程仅注入一次（含 `issue <正文>` 物化）；v2 断言项目内 `log/issue-trigger.*.log` 已写入且 `session.hook` 已注册。两代使用独立 HOME 与项目目录，避免数据库格式冲突。
 
 ```bash
 bash scripts/verify-regression.sh                      # v1，默认 3 轮
@@ -177,7 +195,3 @@ OPENCODE_V1=/path/to/opencode bash scripts/verify-regression.sh     # 覆盖 v1 
 ```
 
 脚本把完整过程写入 `log/verify-regression.YYYYMMDDTHH.log`（按小时一个文件），屏幕只输出每步 ✅/❌。
-
-## 自动更新
-
-仓库已配置 `.pre-commit-config.yaml`。`git pull` 触发 `post-merge` hook，自动执行 `install.sh`，把最新插件文件重新安装到 opencode 配置目录。

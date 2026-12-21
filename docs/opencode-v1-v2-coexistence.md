@@ -1,6 +1,6 @@
 # OpenCode v1 / v2 插件共存要点
 
-适用：本机需同时用 opencode 1.18.14 与 opencode 2.2.5 加载同一份插件安装。
+适用：本机需同时用 opencode 1.x 与 2.x 加载同一份 npm 插件包 `opencode-issue-trigger`。
 以下结论均由隔离 HOME 实测得出，不是推断。
 
 ## 宿主加载范围
@@ -34,22 +34,23 @@ v2 路径用到的 ctx 接口（`event.subscribe`、`session.hook`、`session.li
 
 ## 共享库位置
 
-- 共享库必须放在 `plugin/`、`plugins/` 之外（如 `~/.config/opencode/<name>-lib/`）。
-- 放在 `plugin/` 子目录的代价：v2 会把它当独立插件加载。
-  - 无默认导出 → v2 加载失败并告警（plan-trigger 的失败根因）。
-  - 有默认导出 → 多一次加载，靠 v2 的 **id 去重** 才不重复激活；这是隐式耦合，宿主去重策略变化即失效。
-- 库放在 `plugins/` 子目录时 v1 看不到，但 v2 仍会当插件加载。
+- 共享库位于 npm 包内 `issue-trigger-lib/`，入口 `plugin/issue-trigger.ts` 用 `../issue-trigger-lib/index.mjs` 相对导入。
+- 宿主只加载配置 `plugin`（v1）或 `plugins`（v2）数组指向的包入口，不会扫描包内子目录，因此共享库不会像放在宿主 `plugin/` 扫描目录内那样被当作独立插件加载。
+- 旧的散文件/目录布局（`~/.config/opencode/plugin/issue-trigger.ts` + `~/.config/opencode/issue-trigger-lib/`）会被宿主按目录自动发现规则加载：
+  - 放在 `plugin/` 子目录的代价：v2 会把它当独立插件加载；无默认导出导致加载失败并告警，有默认导出则多一次加载并依赖 v2 的 **id 去重** 才不重复激活。
+  - 库放在 `plugins/` 子目录时 v1 看不到，但 v2 仍会当插件加载。
+  - npm 包布局没有上述问题，迁移时需删除旧的散文件与库目录。
 
 ## 安装布局
 
-- 入口只装一份：`~/.config/opencode/plugin/<name>.ts`。
-- 库装到 `~/.config/opencode/<name>-lib/`，入口用 `../<name>-lib/index.mjs` 导入。
-- 不要同时装 `plugin/<name>.ts` 与 `plugins/<name>/index.ts`：两代都会各加载一次。若必须双入口，两者必须导入同一对象且 `id` 一致。
+- 通过 `opencode plugin add opencode-issue-trigger`（或手工把包名写进配置数组）安装，宿主把 npm 包拉到自己的缓存目录后从 `package.json` 入口加载。
+- 实测缓存位置：v1 为 `~/.cache/opencode/packages/opencode-issue-trigger@latest/node_modules/opencode-issue-trigger`；v2 为 `~/.cache/opencode/npm/opencode-issue-trigger@latest/node_modules/opencode-issue-trigger`。
+- 入口只有一份：包内 `plugin/issue-trigger.ts`；不要同时装到宿主 `plugin/<name>.ts` 与 `plugins/<name>/index.ts`，两代都会各加载一次。若必须双入口，两者必须导入同一对象且 `id` 一致。
 
 ## 配置层
 
 - 不要在同一份 `opencode.json(c)` 里同时写 `plugin` 与 `plugins` 键：v1 不认 `plugins`，双写会导致 v1 启动失败。
-- 本项目不依赖配置键，靠目录发现（`plugin/` + 库目录），无需按版本写键。
+- npm 包靠配置键加载：v1 用 `"plugin": ["opencode-issue-trigger"]`，v2 用 `"plugins": ["opencode-issue-trigger"]`；配置键与宿主代际不匹配时包不会被加载。
 
 ## 事件订阅写法（v2）
 
@@ -76,10 +77,12 @@ v2 路径用到的 ctx 接口（`event.subscribe`、`session.hook`、`session.li
 HOME=<sandbox> <opencode2> --standalone --print-logs --log-level debug debug agents 2>&1 | grep -c 'failed to load plugin'
 # v2：确认只加载期望的入口（排查子目录误加载）
 HOME=<sandbox> <opencode2> --standalone --print-logs --log-level debug debug agents 2>&1 | grep 'loading plugin'
-# v1：应列出入口
-HOME=<sandbox> <opencode> debug info | grep <name>
-# v1：真实加载检查（要在目标项目目录内执行，插件目录取 cwd）
+# v1：真实加载检查（要在目标项目目录内执行，配置数组写 "plugin": ["<name>"]）
 cd <project> && HOME=<sandbox> <opencode> run "hi" --model nonexistent/nonexistent --print-logs --log-level DEBUG 2>&1 | grep -E 'failed to load plugin|<name> loaded'
+# npm 包安装后确认代际对应的配置键：v1 写 plugin，v2 写 plugins（不要双写）
+grep -E '"(plugin|plugins)"' <sandbox>/.config/opencode/opencode.json
 ```
+
+本地未发布包的回归可在隔离 HOME 的缓存目录放置 `npm pack` 产物，或对已发布包使用 `opencode plugin add`；完整链路见 `scripts/verify-regression.sh`。
 
 只查 `failed to load plugin` 为 0 不够：多入口/库误加载在没有默认导出时才会报错，有默认导出时静默多加载一次。

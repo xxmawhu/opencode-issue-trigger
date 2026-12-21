@@ -228,7 +228,12 @@ check_location_ttl() {
       [[ -f "${cfg}" ]] || continue
       dir="$(dirname "${cfg}")"
       # A config that does not carry this plugin cannot break this precondition.
-      [[ -f "${dir}/plugin/issue-trigger.ts" ]] || continue
+      # The plugin arrives either as an npm package listed in `plugin` (v1) or
+      # `plugins` (v2), or as the legacy file copied into plugin/.
+      if [[ ! -f "${dir}/plugin/issue-trigger.ts" ]] &&
+        ! rg -U -q '"(plugin|plugins)"[[:space:]]*:[[:space:]]*\[[^]]*"opencode-issue-trigger' "${cfg}" 2>/dev/null; then
+        continue
+      fi
       # Agent homes can reach the same file through several paths; report each
       # real config once instead of once per home.
       inode="$(stat -c '%d:%i' "${cfg}" 2>/dev/null)" || continue

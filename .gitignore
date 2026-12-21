@@ -10,6 +10,7 @@ data/
 # 项目根禁止 AGENTS.md（任意形态），不入库
 /AGENTS.md
 
+node_modules/
 # 本地临时产物
 .var/
 /tmp/

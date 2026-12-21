@@ -9,9 +9,9 @@
 // A goal is paused without any user action whenever the server process restarts
 // while the goal was active: the goal plugin stores a process boot id and
 // settles the goal as "The server restarted while the goal was active" on the
-// next turn. Installing this plugin (install.sh rewriting the plugin files) makes
-// the host restart that process, so the reminder that follows an install is
-// exactly the case this hook must cover.
+// next turn. Installing this plugin (an npm package update makes opencode load
+// the new version and restart its server) makes the host restart that process,
+// so the reminder that follows an install is exactly the case this hook covers.
 //
 // The goal command is the only surface a plugin has, so the resume is attempted
 // without knowing the goal state first. The attempt is safe: measured on
