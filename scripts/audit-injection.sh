@@ -153,7 +153,12 @@ collect_reminder_counts() {
         if ($0 ~ /queued issue injection/) queued++
         else if ($0 ~ /injected issue prompt/) injected++
         else if ($0 ~ /no injectable session yet/) nosession++
-        else if ($0 ~ /dropping issue injection/) dropped++
+        else if ($0 ~ /dropping issue injection/) {
+          # The injector only drops a queue item when the issue file itself is
+          # gone, i.e. the issue was handled and moved/archived. That is not a
+          # lost reminder; only other reasons (legacy "expired", missing) count.
+          if ($0 !~ /issue file removed/) dropped++
+        }
       }
       END {
         if (queued + injected + nosession + dropped == 0) exit
@@ -206,7 +211,11 @@ collect_project_log_counts() {
         if ($0 ~ /queued issue injection/) queued++
         else if ($0 ~ /injected issue prompt/) injected++
         else if ($0 ~ /no injectable session yet/) nosession++
-        else if ($0 ~ /dropping issue injection/) dropped++
+        else if ($0 ~ /dropping issue injection/) {
+          # Same rule as the v1 pass: a drop caused by the issue file being
+          # removed means the issue was already handled, not a lost reminder.
+          if ($0 !~ /issue file removed/) dropped++
+        }
       }
       END {
         if (queued + injected + nosession + dropped == 0) exit
@@ -588,7 +597,7 @@ write_issue() {
     printf '```\n\n## 证据\n\n'
     printf -- '- 明细日志：%s\n' "${LOG_FILE}"
     printf -- '- 窗口：最近 %s 天事件（%s 起）\n' "${WINDOW_DAYS}" "${CUTOFF}"
-    printf -- '- 判据：dropped > 0 视为提醒丢失；injected = 0 且 nosession >= %s 视为未送达；LOCATIONTTL = 已安装本项目插件的 opencode 配置缺少 experimental.%s=false（宿主会静默卸载 location，监听随之消失）；SCANDRIFT = 发布件新于进程启动且无任何自检证据（自检成功换镜像不改变进程启动时刻，故不以启动时刻单独判定）；RESTARTSKIP = 漂移且重启通道最后一轮判 SKIP；RESTARTBLOCKED = 发布后重启通道已判 RESTART 但进程仍未切换（仅记录，根因在外部项目）\n\n' "${NO_SESSION_ALERT}" "${LOCATION_TTL_KEY}"
+    printf -- '- 判据：dropped > 0 视为提醒丢失（原因为 issue file removed 的丢弃表示 issue 已被处理移除，不计入）；injected = 0 且 nosession >= %s 视为未送达；LOCATIONTTL = 已安装本项目插件的 opencode 配置缺少 experimental.%s=false（宿主会静默卸载 location，监听随之消失）；SCANDRIFT = 发布件新于进程启动且无任何自检证据（自检成功换镜像不改变进程启动时刻，故不以启动时刻单独判定）；RESTARTSKIP = 漂移且重启通道最后一轮判 SKIP；RESTARTBLOCKED = 发布后重启通道已判 RESTART 但进程仍未切换（仅记录，根因在外部项目）\n\n' "${NO_SESSION_ALERT}" "${LOCATION_TTL_KEY}"
     printf '## 处置\n\n按本轮审计结论修复根因，修复后删除/归档本 issue；同日不重复创建。\n'
   } >"${body}"
   log ERROR "findings written to ${body}"
